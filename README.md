@@ -1,5 +1,5 @@
 # AMIGO by ILOC | Engineering blueprint v0.1
-25 November 2026 · Proposed baseline for review
+Updated 30 November 2026 · G0 development scaffold
 
 AMIGO is a local-first personal intelligence companion; Sentinel is its independent security and policy layer. ILOC OS is a future Linux distribution, not a prerequisite. The initial target is a single-user Windows 11 desktop with Linux compatibility tested from the outset.
 
