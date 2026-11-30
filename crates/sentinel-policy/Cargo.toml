@@ -1,0 +1,6 @@
+[package]
+name = "sentinel-policy"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+

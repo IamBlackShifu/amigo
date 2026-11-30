@@ -1,0 +1,10 @@
+[package]
+name = "action-broker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sentinel-policy = { path = "../sentinel-policy" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"

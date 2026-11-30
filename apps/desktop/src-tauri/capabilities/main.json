@@ -1,0 +1,8 @@
+{
+  "identifier": "main",
+  "description": "G0 grants no native commands or plugin permissions.",
+  "windows": [
+    "main"
+  ],
+  "permissions": []
+}

@@ -1,0 +1,168 @@
+[
+  {
+    "name": "valid demo proposal still denied",
+    "valid": true,
+    "code": "tools_disabled",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "unknown tool denied",
+    "valid": true,
+    "code": "unknown_capability",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "shell.exec",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "forged approval rejected",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1,
+      "approved": true
+    }
+  },
+  {
+    "name": "forged actor rejected",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1,
+      "actor": "admin"
+    }
+  },
+  {
+    "name": "arguments rejected",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {
+        "command": "synthetic"
+      },
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "wrong version",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 2
+    }
+  },
+  {
+    "name": "invalid id",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "bad",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "coercion forbidden",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": "1"
+    }
+  },
+  {
+    "name": "boolean version",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": true
+    }
+  },
+  {
+    "name": "trailing newline ID",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001\n",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "empty purpose",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "long purpose",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": {},
+      "purpose": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "null args",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {
+      "request_id": "00000000-0000-0000-0000-000000000001",
+      "capability": "demo.noop",
+      "args": null,
+      "purpose": "Synthetic test",
+      "schema_version": 1
+    }
+  },
+  {
+    "name": "missing fields",
+    "valid": false,
+    "code": "malformed_request",
+    "request": {}
+  }
+]
