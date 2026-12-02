@@ -1,5 +1,5 @@
 # AMIGO by ILOC | Engineering blueprint v0.1
-Updated 30 November 2026 · G0 development scaffold
+Updated 1 December 2026 · G0 foundation and G1 chat
 
 AMIGO is a local-first personal intelligence companion; Sentinel is its independent security and policy layer. ILOC OS is a future Linux distribution, not a prerequisite. The initial target is a single-user Windows 11 desktop with Linux compatibility tested from the outset.
 
@@ -17,4 +17,4 @@ Copy this directory into a new repository (or reconcile with an existing one), t
 
 ## Current implementation
 
-The paragraph above describes the original blueprint package. G0 now has a development scaffold with a local demo UI, Python service tests, and a deny-by-default Rust broker. See [milestones](docs/08-progress.md) and [setup, checks and limitations](docs/09-development.md). Native desktop execution remains blocked by the installed Rust version; no production-readiness claim is made.
+The paragraph above describes the original blueprint package. G0 now has a development scaffold with a local demo UI, Python service tests, and a deny-by-default Rust broker. See [milestones](docs/08-progress.md) and [setup, checks and limitations](docs/09-development.md). G1 now builds and runs on Windows with a native Python-worker chat path, explicit provider selection and OS-vault credentials. See [G1 evidence and remaining review limits](docs/11-g1-implementation.md). No production-readiness claim is made.

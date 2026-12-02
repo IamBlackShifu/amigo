@@ -1,9 +1,142 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use chat_runtime::{
+    policy::{ChatRequest, Proposal},
+    ChatEvent, Runtime,
+};
+use tauri::{ipc::Channel, Manager, State};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
+
+fn explicitly_approved(result: MessageDialogResult) -> bool {
+    matches!(result, MessageDialogResult::Custom(label) if label == "Send")
+}
+
+#[tauri::command]
+fn prepare_chat(
+    request: ChatRequest,
+    runtime: State<'_, Runtime>,
+) -> Result<Proposal, &'static str> {
+    runtime.prepare(request)
+}
+#[tauri::command]
+async fn run_chat(
+    app: tauri::AppHandle,
+    id: String,
+    on_event: Channel<ChatEvent>,
+    runtime: State<'_, Runtime>,
+) -> Result<(), &'static str> {
+    if let Some(message) = runtime.confirmation_message(&id)? {
+        let parent = app
+            .get_webview_window("main")
+            .ok_or("confirmation_unavailable")?;
+        let approved = tauri::async_runtime::spawn_blocking(move || {
+            let result = parent
+                .dialog()
+                .message(message)
+                .title("AMIGO · Confirm cloud request")
+                .buttons(MessageDialogButtons::YesNoCancelCustom(
+                    "Deny".into(),
+                    "Send".into(),
+                    "Cancel".into(),
+                ))
+                .kind(MessageDialogKind::Warning)
+                .blocking_show_with_result();
+            explicitly_approved(result)
+        })
+        .await
+        .map_err(|_| "confirmation_unavailable")?;
+        if !approved {
+            runtime.deny(&id)?;
+            on_event
+                .send(ChatEvent {
+                    request_id: id,
+                    kind: "denied",
+                    text: String::new(),
+                    code: None,
+                })
+                .map_err(|_| "view_disconnected")?;
+            return Ok(());
+        }
+    }
+    runtime
+        .run(id, |event| {
+            on_event.send(event).map_err(|_| "view_disconnected")
+        })
+        .await
+}
+#[tauri::command]
+fn cancel_chat(id: String, runtime: State<'_, Runtime>) -> Result<(), &'static str> {
+    runtime.cancel(&id)
+}
+#[tauri::command]
+fn set_offline(value: bool, runtime: State<'_, Runtime>) -> Result<(), &'static str> {
+    runtime.set_offline(value)
+}
+#[tauri::command]
+async fn save_api_key(secret: String) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || chat_runtime::vault::save(secret))
+        .await
+        .map_err(|_| "vault_unavailable")?
+}
+#[tauri::command]
+async fn delete_api_key() -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(chat_runtime::vault::remove)
+        .await
+        .map_err(|_| "vault_unavailable")?
+}
+
 fn main() {
-    // G0 deliberately registers no commands, plugins, sidecars or tool effects.
-    assert_eq!(sentinel_policy::POLICY_REVISION, 1);
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
+    // Development-only worker location; packaged sidecars are a G4 deliverable.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let python = root.join(if cfg!(windows) {
+        ".venv/Scripts/python.exe"
+    } else {
+        ".venv/bin/python"
+    });
+    let worker = root.join("services/intelligence/worker.py");
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Runtime::new(python, worker))
+        .invoke_handler(tauri::generate_handler![
+            prepare_chat,
+            run_chat,
+            cancel_chat,
+            set_offline,
+            save_api_key,
+            delete_api_key
+        ])
+        .build(tauri::generate_context!())
         .expect("desktop runtime failed");
+    app.run(|handle, event| {
+        if matches!(
+            event,
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+        ) {
+            handle.state::<Runtime>().shutdown();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_send_grants_cloud_consent() {
+        assert!(explicitly_approved(MessageDialogResult::Custom(
+            "Send".into()
+        )));
+        for result in [
+            MessageDialogResult::Ok,
+            MessageDialogResult::Yes,
+            MessageDialogResult::No,
+            MessageDialogResult::Cancel,
+            MessageDialogResult::Custom("Deny".into()),
+            MessageDialogResult::Custom("Cancel".into()),
+        ] {
+            assert!(!explicitly_approved(result));
+        }
+    }
 }

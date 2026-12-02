@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ChatRequestV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "provider",
+    "model",
+    "prompt"
+  ],
+  "properties": {
+    "provider": {
+      "enum": [
+        "demo",
+        "ollama",
+        "openai"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "enum": [
+              "ollama",
+              "openai"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "model": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_./:-]+$"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -8,9 +8,9 @@ function Check([string]$label, [scriptblock]$command) {
 Check 'TypeScript' { npm.cmd run typecheck }
 Check 'Contract and demo tests' { npm.cmd test }
 Check 'Web build' { npm.cmd run build }
-Check 'Rust formatting' { cargo fmt --all -- --check }
-Check 'Rust lint' { cargo clippy --workspace --locked -- -D warnings }
-Check 'Rust tests' { cargo test --workspace --locked }
+Check 'Rust formatting' { cargo +1.92.0 fmt --all -- --check }
+Check 'Rust lint' { cargo +1.92.0 clippy --workspace --locked -- -D warnings }
+Check 'Rust tests' { cargo +1.92.0 test --workspace --locked }
 $env:PYTHONPATH = Join-Path (Get-Location) 'services/intelligence'
 Check 'Python lint' { ./.venv/Scripts/python.exe -m ruff check services/intelligence }
 Check 'Python formatting' { ./.venv/Scripts/python.exe -m ruff format --check services/intelligence }
