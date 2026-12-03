@@ -87,6 +87,9 @@ async fn delete_api_key() -> Result<(), &'static str> {
         .map_err(|_| "vault_unavailable")?
 }
 
+mod files;
+mod memory;
+
 fn main() {
     // Development-only worker location; packaged sidecars are a G4 deliverable.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -98,6 +101,14 @@ fn main() {
     let worker = root.join("services/intelligence/worker.py");
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(files::PdfWorker {
+            python: python.clone(),
+            script: root.join("services/intelligence/amigo/pdf.py"),
+        })
+        .manage(memory::MemoryWorker::new(
+            python.clone(),
+            root.join("services/intelligence/memory_worker.py"),
+        ))
         .manage(Runtime::new(python, worker))
         .invoke_handler(tauri::generate_handler![
             prepare_chat,
@@ -105,7 +116,13 @@ fn main() {
             cancel_chat,
             set_offline,
             save_api_key,
-            delete_api_key
+            delete_api_key,
+            memory::memory_request,
+            files::import_file,
+            files::list_files,
+            files::open_file,
+            files::search_file,
+            files::delete_file
         ])
         .build(tauri::generate_context!())
         .expect("desktop runtime failed");

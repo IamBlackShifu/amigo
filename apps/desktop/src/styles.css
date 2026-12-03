@@ -272,3 +272,22 @@ footer { border-top-color: var(--line); background: #090719cc; letter-spacing: 1
   .lead { color: #51485e; }
   .brand-orbit { fill: #f8f1ff; }
 }
+.memory-panel fieldset {
+  display: grid;
+  gap: .75rem;
+  margin: 0 0 1rem;
+}
+
+.memory-panel label {
+  display: grid;
+  gap: .35rem;
+}
+
+.memory-panel button {
+  justify-self: start;
+}
+
+.memory-panel article {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}

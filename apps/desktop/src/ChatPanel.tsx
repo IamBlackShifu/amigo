@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as chat from "./chat";
+import { withMemoryContext } from "./memory";
 
 type Entry = { id: string; prompt: string; provider: chat.Provider; model: string; answer: string; status: string; error?: string };
 
@@ -7,6 +8,7 @@ export function ChatPanel() {
   const [provider, setProvider] = useState<chat.Provider>("demo");
   const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [memoryQuery, setMemoryQuery] = useState("");
   const [offline, setOffline] = useState(true);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [status, setStatus] = useState("Ready. Session history is not saved to disk.");
@@ -61,9 +63,20 @@ export function ChatPanel() {
     event.preventDefault();
     setBusy(true);
     try {
-      const next = await chat.prepare({ provider, model, prompt });
+      const query = memoryQuery.trim();
+      setMemoryQuery("");
+      const message = chat.native && provider !== "openai" && query
+        ? await withMemoryContext(prompt, query)
+        : prompt;
+      const next = await chat.prepare({ provider, model, prompt: message });
       await execute(next);
-    } catch (error) { setStatus("Request denied: " + chat.errorCode(error) + "."); setBusy(false); }
+    } catch (error) {
+      const code = chat.errorCode(error);
+      setStatus(code === "memory_context_too_large"
+        ? "Memory and message exceed the request limit. Use a more specific memory search or a shorter message."
+        : "Request denied: " + code + ".");
+      setBusy(false);
+    }
   }
 
   async function changeOffline(value: boolean) {
@@ -78,7 +91,7 @@ export function ChatPanel() {
     <h1>A conversation starts here.</h1>
     <p className="lead">Choose where your message goes. Only the current message is sent; earlier exchanges stay in this session.</p>
     <div className="provider-controls">
-      <label>Provider<select value={provider} disabled={busy} onChange={event => { setProvider(event.target.value as chat.Provider); setModel(""); }}>
+      <label>Provider<select value={provider} disabled={busy} onChange={event => { setProvider(event.target.value as chat.Provider); setModel(""); setMemoryQuery(""); }}>
         <option value="demo">Demo · no model</option>
         <option value="ollama" disabled={!chat.native}>Ollama · this device</option>
         <option value="openai" disabled={!chat.native}>OpenAI · cloud</option>
@@ -100,6 +113,11 @@ export function ChatPanel() {
     <form onSubmit={submit}>
       <label htmlFor="prompt">Your message <span className="muted">(synthetic examples only)</span></label>
       <textarea id="prompt" value={prompt} maxLength={4096} onChange={event => setPrompt(event.target.value)} placeholder="Try: Help me plan a demo day" required disabled={busy} />
+      {chat.native && provider !== "openai" && <label>
+        Memory search for this message (optional)
+        <input value={memoryQuery} maxLength={256} disabled={busy} onChange={event => setMemoryQuery(event.target.value)} />
+        <small>Matching facts and sources are included in this request and shown in session history.</small>
+      </label>}
       <div className="form-actions">
         <button className="primary" disabled={busy || !prompt.trim() || (provider !== "demo" && !model.trim()) || (provider === "openai" && offline)} type="submit">{provider === "demo" ? "Send demo message" : provider === "openai" ? "Review in system dialog" : "Send to local model"}</button>
         <button type="button" disabled={!busy} onClick={() => { if (active.current) void chat.cancel(active.current).catch(error => setStatus(chat.errorCode(error))); }}>Cancel response</button>

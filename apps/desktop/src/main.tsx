@@ -2,6 +2,8 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatPanel } from "./ChatPanel";
 import { BrandMark } from "./BrandMark";
+import { MemoryPanel } from "./MemoryPanel";
+import { FilesPanel } from "./FilesPanel";
 import "./styles.css";
 
 const screens = ["Home", "Chat", "Memory", "Files", "Tasks", "Sentinel", "Settings"] as const;
@@ -11,8 +13,6 @@ type Screen = typeof screens[number];
 function App() {
   const [screen, setScreen] = useState<Screen>("Home");
   const placeholders: Partial<Record<Screen, [string, string]>> = {
-    Memory: ["Your memory, on your terms", "Saving, editing and source-linked recall arrive in G2. Nothing is stored in this demo."],
-    Files: ["A library you choose", "File import and evidence-linked answers arrive in G2. This build cannot read your files."],
     Tasks: ["Room for what matters", "Durable reminders and daily briefings arrive in G4. No reminders are scheduled in this demo."],
   };
 
@@ -43,12 +43,14 @@ function App() {
             <div className="hero-sigil" aria-hidden="true"><BrandMark /></div>
           </section>
           <div className="cards">
-            <article><span className="card-label">01 / ANCESTRAL MEMORY</span><h2>Remember with consent.</h2><p>Future memory will be explicit, inspectable and removable. No personal facts are saved yet.</p><span className="tag">Planned / G2</span></article>
+            <article><span className="card-label">01 / ANCESTRAL MEMORY</span><h2>Remember with consent.</h2><p>Save, inspect and remove synthetic facts in the desktop app.</p><button onClick={() => setScreen("Memory")}>Open Memory</button></article>
             <article><span className="card-label">02 / SOVEREIGNTY</span><h2>Your word is authority.</h2><p>Rust controls provider access. General tool actions remain disabled.</p><span className="tag">Sentinel / active</span></article>
             <article><span className="card-label">03 / HORIZON</span><h2>Move with intention.</h2><p>Reminders and briefings will follow the tested core. This preview schedules nothing.</p><span className="tag">Planned / G4</span></article>
           </div>
         </>}
         <div hidden={screen !== "Chat"}><ChatPanel /></div>
+        {screen === "Memory" && <MemoryPanel />}
+        {screen === "Files" && <FilesPanel />}
         {placeholders[screen] && <section><p className="eyebrow">COMING AFTER THE FOUNDATION</p><h1>{placeholders[screen]![0]}</h1><p className="lead">{placeholders[screen]![1]}</p><div className="empty-state">Nothing here yet. Your workspace begins empty.</div></section>}
         {screen === "Sentinel" && <section><p className="eyebrow">POLICY FOUNDATION</p><h1>Authority stays explicit.</h1><p className="lead">The tool allowlist remains empty. Chat destinations are fixed in Rust; cloud messages require explicit confirmation.</p><div className="cards"><article><h2>Execution disabled</h2><p>No shell, filesystem or elevated tools are exposed. Only the two fixed model endpoints are available.</p></article><article><h2>Bound to your message</h2><p>Cloud confirmation is single-use and expires after 60 seconds. General action approval workflows arrive in G3.</p></article><article><h2>Limits are visible</h2><p>This is not endpoint protection. OS sandboxing and persistent audit storage are not implemented.</p></article></div></section>}
         {screen === "Settings" && <section><p className="eyebrow">DEVELOPMENT CONFIGURATION</p><h1>Local by construction.</h1><dl><dt>Provider</dt><dd>Demo, local Ollama, or explicitly approved OpenAI</dd><dt>Cloud connections</dt><dd>Blocked by default; controlled from Chat</dd><dt>Storage</dt><dd>Transient UI state only; no chat persistence</dd><dt>Python service</dt><dd>Desktop-owned demo worker over private pipes; browser preview remains independent</dd><dt>Security status</dt><dd>Tools disabled; encryption and process isolation pending</dd></dl></section>}

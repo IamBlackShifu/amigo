@@ -26,4 +26,33 @@ Verification: 15 Rust tests passed across the workspace when environment-specifi
 
 Linux native/vault execution and live provider compatibility remain unverified. Typography uses installed Windows fonts with Linux fallbacks; proprietary font files are not bundled. No paid provider requests or real secrets were used in tests.
 
-G1 is not represented as fully closed while formal security review is blocked. No G2 work has started. Encryption, OS isolation, persistent history/audit and production packaging remain future work.
+G1 remains open for formal security review. The owner approved starting G2 on 3 December 2026 with the remaining G1 verification tracked below. Encryption, OS isolation, persistent history/audit and production packaging remain future work.
+
+## G1 verification options
+
+- Linux desktop and vault: run the app on a Linux desktop with a working Secret Service session and verify a synthetic credential round trip. The Ubuntu CI build and unit tests passed on `74ceadf`. This workstation only has Docker Desktop's internal WSL distribution.
+- Live providers: verify Ollama with a synthetic prompt locally. Verify cloud compatibility separately with an authorized test account and explicit send consent.
+- Formal security review: retry the G1 commit-range review from a Git worktree the scanner can resolve, with review access enabled. The source security workflow passed on `74ceadf`; the formal review remains pending.
+
+## G2 milestones
+
+| Milestone | Status | Acceptance |
+|---|---|---|
+| G2.1 Explicit local memory | Windows desktop and Demo context verified | Save with source and recall after actual restart (T04). Native Demo requests use current facts and omit edited-out or deleted evidence (T05). |
+| G2.2 Explicit file import | Windows PDF picker and restart verified | Native picker imports a generated PDF, displays page-numbered text and reopens the managed copy after restart. Parser tests cover corrupt and oversized input. Grounded answers, full injection acceptance and Linux picker verification remain open (T06–T07, T16). |
+| G2.3 Retrieval and citations | Extractive question flow and corpus checks implemented | Phrase and question modes return exact excerpts with source/page labels and abstain on no match. The curated corpus recovered 30 of 30 facts and abstained on 10 of 10 unknowns (T06). |
+| G2.4 Document deletion | Verified on Windows | Native PDF smoke verified cancel, confirmed deletion, preview clearing, rejected retrieval and unchanged source hash (T12). |
+
+The Memory screen uses the app-local development database via a fixed native command and a private Python worker. Chat offers a one-message memory search for Demo and local Ollama. It reads current rows at submit time and keeps source labels in the request. The Windows debug build and two-launch native smoke passed using synthetic data and Demo. Live Ollama output and Linux desktop memory runtime remain unverified. The database is unencrypted.
+
+Files can import a picker-selected `.txt` file. Rust reads at most 5 MB plus one byte for overflow detection, stages the validated bytes, and renames the completed copy into the app-local development text library. The library lists and reopens copies by opaque ID. A preview shows the basename, size and up to 4,000 Unicode characters. Copies are unencrypted and intended for synthetic data. The development library admits up to 20 imports in one running application. There is no persistent index or provider connection.
+
+The native Files flow validates picker-selected PDFs through a private stdin pipe before saving a managed copy in the existing library. Opening a managed PDF extracts its text again and labels the preview with original page numbers. The development worker uses pinned pypdf 7.2.0 with strict parsing and reduced parser limits. It applies a 20 MB input limit, a 200-page limit, a 100,000-character extraction limit and a 10-second parser subprocess timeout. Encrypted PDFs and PDFs without extractable text return errors. OCR and OS resource isolation remain pending. Python unit discovery, Ruff lint and Ruff format checks exited 0. Tests use synthetic PDF fixtures only.
+
+Windows verification: `npm run tauri -- build --debug --no-bundle` and `./scripts/native-smoke.ps1 -Pdf` exited 0. The smoke creates a unique synthetic fixture, selects it in the test process's Common Item Dialog, checks page 2, restarts AMIGO, and reopens the managed copy. It removes its generated original and managed copy at the end.
+
+Files can search one selected managed copy for a case-insensitive literal phrase. The local worker normalizes whitespace and returns up to three excerpts. PDF references preserve original page numbers. There are no cross-file queries, indexes, model calls or fabricated answers in the extractive flow. Removing the search feature requires no migration.
+
+Ask this file selects bounded source excerpts that contain every substantive query term. It presents quotations with citations and abstains when no excerpt qualifies. The synthetic evaluation uses 10 small documents with one distractor passage, three known questions and one unknown per document. This measures exact evidence recovery on the curated cases. It does not measure paraphrase or general model-answer quality. The instruction-like fixture is returned as literal text. Document content is never passed to a model or an executable capability in this flow.
+
+Files asks for confirmation before deleting a managed copy. Rust resolves the opaque ID inside the library and removes that file. The app clears that copy's preview and computed evidence. Subsequent retrieval cannot resolve the ID. Deletion frees a library slot and is permanent through the app. It does not physically erase data on the storage device.

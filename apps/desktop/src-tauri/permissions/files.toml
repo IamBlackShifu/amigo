@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-text-library"
+description = "Import picker-selected text or PDF and open app-managed copies."
+commands.allow = ["import_file", "list_files", "open_file", "search_file", "delete_file"]
