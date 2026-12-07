@@ -1,8 +1,12 @@
 {
   "identifier": "main",
-  "description": "G0 grants no native commands or plugin permissions.",
+  "description": "Local main window: typed chat, vault and development memory commands.",
   "windows": [
     "main"
   ],
-  "permissions": []
+  "permissions": [
+    "allow-chat",
+    "allow-memory",
+    "allow-text-library"
+  ]
 }

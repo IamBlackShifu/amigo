@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-chat"
+description = "Typed G1 chat and vault operations for the local main webview only."
+commands.allow = ["prepare_chat", "run_chat", "cancel_chat", "set_offline", "save_api_key", "delete_api_key"]

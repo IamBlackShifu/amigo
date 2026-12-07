@@ -8,9 +8,9 @@ test("navigation, demo streaming, cancellation and local-only requests", async (
     else await route.continue();
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Make space/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Intelligence with/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("home.png"), fullPage: true });
-  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.getByRole("button", { name: "Enter the constellation" }).click();
   await page.getByLabel("Your message").fill("Synthetic test");
   await page.getByRole("button", { name: "Send demo message" }).click();
   await expect(page.getByRole("status")).toHaveText("Response completed.");

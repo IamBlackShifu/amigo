@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-memory"
+description = "Explicit development memory operations in the local main webview."
+commands.allow = ["memory_request"]

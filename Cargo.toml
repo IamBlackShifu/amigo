@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sentinel-policy", "crates/action-broker", "crates/platform"]
+members = ["crates/sentinel-policy", "crates/action-broker", "crates/platform", "crates/chat-runtime"]
 exclude = ["apps/desktop/src-tauri"]
 resolver = "2"
 

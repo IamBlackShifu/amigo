@@ -1,86 +1,73 @@
-# G0 development and verification
+# Development setup — G1
 
-This is a development-only foundation using synthetic data. The React preview, Python test service and Rust broker are independently verified components; they are not yet connected into a functioning assistant.
+This build is for synthetic data. It has a native Windows chat path, a browser-only demo preview, fixed provider adapters and an OS credential vault. Process isolation and encrypted persistent storage are not implemented.
 
-## Quick start
+## Setup and run
 
-From the repository root on Windows, with Node 22.14+, Python 3.13 and Rust installed:
+Prerequisites: Node 22.14+, Python 3.13, rustup, and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). The repository pins Rust 1.92.0 without changing your global default toolchain.
+
+From the repository root on Windows:
 
 ```powershell
 npm ci --ignore-scripts
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r services/intelligence/requirements.lock
-npm run dev
+npm run tauri -- dev
 ```
 
-Open http://127.0.0.1:1420. The development server binds loopback only. Production assets are built with `npm run build`. Runtime assets use no external fonts, images or CDNs.
+For the browser demo only, run `npm run dev` and open http://127.0.0.1:1420. Real providers and vault commands are disabled in the browser preview.
 
-Run all available local checks with:
+To build a native development executable with embedded assets:
+
+```powershell
+npm run build
+cargo build --locked --features tauri/custom-protocol --manifest-path apps/desktop/src-tauri/Cargo.toml
+.\apps\desktop\src-tauri\target\debug\amigo-desktop.exe
+```
+
+The native build uses the repository's fixed Python virtual-environment and worker paths. Moving the executable to another machine is not supported yet. Bundled Python sidecars and installers are G4 work.
+
+Linux setup uses `python3.13 -m venv .venv` and `.venv/bin/python -m pip install -r services/intelligence/requirements.lock`. Install the platform prerequisites before native compilation; native confirmation uses the desktop's XDG portal service. Linux commands are represented in CI; hosted CI and Linux runtime results have not been observed here.
+
+## Provider behavior
+
+- **Demo:** native desktop streams from a Python worker over inherited pipes. The browser streams its labeled TypeScript preview. No external model is contacted.
+- **Ollama:** sends only the current message to the fixed loopback endpoint at 127.0.0.1:11434. Supply the name of an already installed local model. Nothing is pulled automatically. Model names containing “cloud” are rejected. The independently administered Ollama daemon must be configured for local-only operation.
+- **OpenAI:** blocked by default. Save a key in the OS vault, enter a supported model name and unblock direct cloud requests. Each request gets a 60-second single-use ticket; Rust opens a native system confirmation that displays the destination, model, limits and exact message (control characters escaped). A direct Tauri command call cannot bypass this confirmation. No automatic failover exists.
+
+Windows uses Credential Manager; Linux uses Secret Service. The key is never read back into the UI. Vault failures produce an error without plaintext fallback. Tests use a separate synthetic vault entry and remove it.
+
+History retains at most 20 exchanges in memory. Clear history removes those entries; restarting clears everything. Earlier messages are not silently sent as provider context. Cancellation retains the partial answer. Provider errors retain the selected provider and display a bounded error code.
+
+Cloud requests reserve input bytes plus output/protocol allowance from a conservative 32,768-unit session budget. Output is capped at 512 tokens per request. This is not a monetary price estimate. Already transmitted content and provider charges cannot be undone by cancellation.
+
+## Verification commands
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+cargo test -p chat-runtime --locked owned_python_worker -- --include-ignored
+cargo test -p chat-runtime --locked os_vault_round_trip -- --include-ignored
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/native-smoke.ps1
 ```
 
-The UI tests use an installed Microsoft Edge on Windows. In CI they use Playwright Chromium. For another development OS, set `CI=true` and run `npx playwright install chromium`, or adjust the browser channel explicitly.
+The vault test requires an unlocked user vault. The native smoke test requires the embedded-assets build above and Windows WebView2. It launches the app hidden, temporarily enables a loopback WebView2 debugging port, exercises only synthetic demo/offline paths, captures `.local/g1-native.png`, then closes the test process. Normal app launches do not enable this debug port.
 
-Linux equivalent:
+Browser tests use installed Edge locally and Playwright Chromium in CI. Screenshots are under ignored `test-results/`. The Linux browser equivalent is `CI=true npm run test:ui` after `npx playwright install chromium`.
 
-```sh
-npm ci --ignore-scripts
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -r services/intelligence/requirements.lock
-npm run build
-npm test
-cargo test --workspace --locked
-PYTHONPATH=services/intelligence .venv/bin/python -m unittest discover -s services/intelligence/tests -v
-.venv/bin/python -m ruff check services/intelligence
-npx pyright --project services/intelligence --pythonpath .venv/bin/python
-CI=true npm run test:ui
-```
+## Contracts, migration and rollback
 
-Linux commands are provided for CI; they have not been executed on this Windows host.
+G0 action contracts and the deny-only general tool broker remain unchanged. G1 adds a strict native chat request type and `contracts/chat.schema.json`. Rust additionally enforces a UTF-8 byte limit, nonblank prompts and local-model restrictions.
 
-## Native desktop
+There is no G1 database migration: history and the last 100 redacted chat audit outcomes are memory-only. Migration 0001 still runs only in a disposable test database. Rollback to G0 requires reverting the G1 code and locks; no user database conversion is necessary. Delete a saved OpenAI credential through the G1 UI before rolling back if it should not remain in the OS vault. Never manually dump vault contents.
 
-Tauri 2.13.0 and tauri-build 2.8.0 require Rust 1.92 or newer; the detected Rust 1.89 cannot build them. The core broker workspace builds on 1.89. No toolchain upgrade or system prerequisite installation is performed automatically.
+## Build and security boundaries
 
-After installing a compatible Rust toolchain and the documented platform prerequisites:
+The main local webview receives only six typed app commands. No shell, file or HTTP plugin permission is enabled. The native dialog plugin is available to Rust only; no dialog plugin commands are granted to the webview. CSP permits the Tauri IPC transport; provider network access is confined to Rust. Python has no listener and receives a minimal environment. It is not an OS-sandboxed process.
 
-```powershell
-npm run tauri -- dev
-npm run tauri -- build --no-bundle
-```
+Native request tickets, OS-owned cloud confirmation, offline policy, resource limits, redirect/proxy rejection, and explicit provider routing are described in [ADR 0006](adr/0006-g1-chat-transport.md). General tool actions remain disabled.
 
-Windows needs MSVC build tools and WebView2. Linux needs WebKitGTK and its platform build dependencies. Installer bundling is disabled at G0. See [official Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+Exact direct npm/Rust versions and transitive lockfiles are retained; Python dependencies remain frozen in `requirements.lock`. Icons are derived from the repository SVG using `node scripts/generate-icons.mjs`. Interface typography uses installed Bahnschrift and Palatino; proprietary font files are not redistributed. Linux falls back to local fonts.
 
-The native shell registers no commands, plugins or sidecars. Its capability permissions are empty and release CSP disallows network connections. A successful web build is not a verified native desktop launch.
+See the [G1 implementation report](11-g1-implementation.md) for executed checks and remaining coverage. No production readiness, live-provider validation or Linux runtime validation is implied.
 
-## Service and broker
-
-The Python service is an ASGI app factory tested in-process. There is intentionally no HTTP server command. It requires a per-instance bearer secret, rejects all browser Origin headers, limits request bodies and active streams, and sanitizes validation errors. Do not expose it through an external server. Production transport and OS isolation are unresolved (ADR 0004).
-
-`cargo run --locked -p action-broker` prints a redacted denial for a fixed synthetic proposal. It accepts no external commands and executes no tools. Audit events are returned to the caller, not durably stored. No approval flow is implemented.
-
-The UI demo streams locally and has no connection to Python or Rust. Memory, files, tasks, provider configuration and Sentinel analysis are visibly marked as future scope. Cancel retains the partial response. Refresh discards all UI state.
-
-## Contracts and migrations
-
-`contracts/action.schema.json` defines the G0 action envelope. Rust validates equivalent bounds with serde; Python uses strict Pydantic types; TypeScript validates with Ajv. The same 14 fixtures exercise all three. Caller-supplied actor/approval fields and nonempty arguments are forbidden. A syntactically valid proposal is still denied by policy.
-
-The recognized `demo.noop` proposal returns `tools_disabled`; unknown capabilities return `unknown_capability`. There is no executable capability. This narrows the illustrative architecture contract deliberately: authenticated identity must come from a future trusted transport.
-
-Migration 0001 runs only against a disposable in-memory test database. It creates a version table, profiles and a redacted audit table. Rollback means discarding that test database. No persistent user-data migration or encryption is claimed.
-
-## Dependency decisions
-
-Direct npm and Rust dependencies are exact pins; npm and Cargo lock transitive versions. `requirements.lock` freezes the resolved Python environment, including test tools. Dependencies were resolved from their official registries; lock refresh is an explicit maintenance action. No cloud account or API key is needed.
-
-Reviewed documentation: [React](https://react.dev/versions), [Vite](https://vite.dev/guide/), [Tauri](https://v2.tauri.app/develop/), [FastAPI](https://fastapi.tiangolo.com/), [Pydantic](https://docs.pydantic.dev/latest/), [Serde](https://github.com/serde-rs/serde). Direct dependencies use MIT, Apache-2.0 or BSD-family licenses; application licensing remains an owner decision. A complete transitive license/SBOM review remains release work.
-
-## Security boundary and remaining work
-
-Untrusted inputs include prompts and action JSON. Python has no broker route or executable tools; the broker has no effect implementation. Typed parsing and deterministic denial are enforced and tested. These are application controls, not a sandbox against a compromised process or same-user malware.
-
-No vault, encrypted storage, persistent audit, real model, file parser, reminder scheduler, IPC lifecycle or updater is implemented. No sensitive pilot data should be used. Full approval/replay protection is G3 work: G0 simply denies all proposals, including forged approvals.
-
-CI defines Windows/Linux builds, formatting, types, unit/integration/browser tests, native compilation and dependency review on pull requests. Workflow files existing locally do not mean hosted CI has passed. G1 should begin only after reviewing G0 evidence and resolving the native build environment.
+Native confirmation smoke coverage now includes a synthetic cloud proposal that is always rejected. The Windows helper verifies the dialog's displayed destination/model/prompt and exercises Deny and Cancel only. It uses the locked dialog dependency's action IDs and refuses to run after an unreviewed rfd version change. Normal application runs do not use this automation helper.
