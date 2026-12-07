@@ -26,4 +26,52 @@ Verification: 15 Rust tests passed across the workspace when environment-specifi
 
 Linux native/vault execution and live provider compatibility remain unverified. Typography uses installed Windows fonts with Linux fallbacks; proprietary font files are not bundled. No paid provider requests or real secrets were used in tests.
 
-G1 is not represented as fully closed while formal security review is blocked. No G2 work has started. Encryption, OS isolation, persistent history/audit and production packaging remain future work.
+G1 remains open for formal security review. The owner approved starting G2 on 3 December 2026 with the remaining G1 verification tracked below. Encryption, OS isolation, persistent history/audit and production packaging remain future work.
+
+## G1 verification options
+
+- Linux desktop and vault: run the app on a Linux desktop with a working Secret Service session and verify a synthetic credential round trip. The Ubuntu CI build and unit tests passed on `74ceadf`. This workstation only has Docker Desktop's internal WSL distribution.
+- Live providers: verify Ollama with a synthetic prompt locally. Verify cloud compatibility separately with an authorized test account and explicit send consent.
+- Formal security review: retry the G1 commit-range review from a Git worktree the scanner can resolve, with review access enabled. The source security workflow passed on `74ceadf`; the formal review remains pending.
+
+## G2 milestones
+
+| Milestone | Status | Acceptance |
+|---|---|---|
+| G2.1 Explicit local memory | Windows desktop and Demo context verified | Save with source and recall after actual restart (T04). Native Demo requests use current facts and omit edited-out or deleted evidence (T05). |
+| G2.2 Explicit file import | Windows PDF picker and restart verified | Native picker imports a generated PDF, displays page-numbered text and reopens the managed copy after restart. Parser tests cover corrupt and oversized input. Grounded answers, full injection acceptance and Linux picker verification remain open (T06–T07, T16). |
+| G2.3 Retrieval and citations | Extractive question flow and corpus checks implemented | Phrase and question modes return exact excerpts with source/page labels and abstain on no match. The curated corpus recovered 30 of 30 facts and abstained on 10 of 10 unknowns (T06). |
+| G2.4 Document deletion | Verified on Windows | Native PDF smoke verified cancel, confirmed deletion, preview clearing, rejected retrieval and unchanged source hash (T12). |
+
+The Memory screen uses the app-local development database via a fixed native command and a private Python worker. Chat offers a one-message memory search for Demo and local Ollama. It reads current rows at submit time and keeps source labels in the request. The Windows debug build and two-launch native smoke passed using synthetic data and Demo. Live Ollama output and Linux desktop memory runtime remain unverified. The database is unencrypted.
+
+Files can import a picker-selected `.txt` file. Rust reads at most 5 MB plus one byte for overflow detection, stages the validated bytes, and renames the completed copy into the app-local development text library. The library lists and reopens copies by opaque ID. A preview shows the basename, size and up to 4,000 Unicode characters. Copies are unencrypted and intended for synthetic data. The development library admits up to 20 imports in one running application. There is no persistent index or provider connection.
+
+The native Files flow validates picker-selected PDFs through a private stdin pipe before saving a managed copy in the existing library. Opening a managed PDF extracts its text again and labels the preview with original page numbers. The development worker uses pinned pypdf 7.2.0 with strict parsing and reduced parser limits. It applies a 20 MB input limit, a 200-page limit, a 100,000-character extraction limit and a 10-second parser subprocess timeout. Encrypted PDFs and PDFs without extractable text return errors. OCR and OS resource isolation remain pending. Python unit discovery, Ruff lint and Ruff format checks exited 0. Tests use synthetic PDF fixtures only.
+
+Windows verification: `npm run tauri -- build --debug --no-bundle` and `./scripts/native-smoke.ps1 -Pdf` exited 0. The smoke creates a unique synthetic fixture, selects it in the test process's Common Item Dialog, checks page 2, restarts AMIGO, and reopens the managed copy. It removes its generated original and managed copy at the end.
+
+Files can search one selected managed copy for a case-insensitive literal phrase. The local worker normalizes whitespace and returns up to three excerpts. PDF references preserve original page numbers. There are no cross-file queries, indexes, model calls or fabricated answers in the extractive flow. Removing the search feature requires no migration.
+
+Ask this file selects bounded source excerpts that contain every substantive query term. It presents quotations with citations and abstains when no excerpt qualifies. The synthetic evaluation uses 10 small documents with one distractor passage, three known questions and one unknown per document. This measures exact evidence recovery on the curated cases. It does not measure paraphrase or general model-answer quality. The instruction-like fixture is returned as literal text. Document content is never passed to a model or an executable capability in this flow.
+
+Files asks for confirmation before deleting a managed copy. Rust resolves the opaque ID inside the library and removes that file. The app clears that copy's preview and computed evidence. Subsequent retrieval cannot resolve the ID. Deletion frees a library slot and is permanent through the app. It does not physically erase data on the storage device.
+
+## G2.5 verification checkpoint (4–5 December 2026)
+
+Baseline `d447d55d62052702687ccfcc4a1fc1363aa9f96c`: [Windows and Ubuntu CI](https://github.com/IamBlackShifu/amigo/actions/runs/47056699348) passed, including native compilation. [CodeQL](https://github.com/IamBlackShifu/amigo/actions/runs/47056699238) passed; formal G1 security review remains open. Dependency review was skipped on the push run. On 4 December an independent Python 3.12.16 checkout initially failed PDF tests with preinstalled pypdf 6.21.4 (missing `xref_rebuild_maximum_entries`). Installing the exact requirements lock into a venv resolved this; all 17 tests passed. No application dependencies changed. Native Linux runtime/vault, live provider compatibility, full grounded-answer/injection acceptance and encryption remain outstanding. No sensitive data or paid calls used.
+
+### Next increment: bounded multi-turn chat (proposed, not implemented)
+
+- Introduce a versioned request contract with ordered user/assistant messages; reject unknown roles, extra fields, invalid order, empty final user message, and oversized UTF-8 payloads at the Rust boundary. Retain the current 4096-byte total content budget initially and cap turn count. Update TypeScript/schema/native transport together.
+- Start with explicit local-only history inclusion, keeping prior provider/model changes, cancelled/failed/denied exchanges and memory-enriched entries out of automatic history. Drop whole oldest pairs, never truncate the current user message silently. Clear context on conversation reset. Do not include historical context in cloud requests until exact native disclosure and immutable approval cover the complete payload.
+- Preserve existing one-message behavior and deterministic Demo; no tool authority or persistence added by this increment. Test request bounds, Unicode byte boundaries, ordering, session reset, provider switching, cancellation, approval/replay and synthetic local wire payloads. T01–T03 and T05 regressions must remain green. Formal review remains an explicit blocker to security sign-off.
+- Change areas: `contracts/chat.schema.json`, `crates/chat-runtime/src/policy.rs`, `crates/chat-runtime/src/transport.rs`, `apps/desktop/src/chat.ts`, `apps/desktop/src/ChatPanel.tsx`, worker protocol and associated fixtures/tests. No migration until persistent conversations are approved for implementation. Rollback by reverting the isolated feature commit before any persistence changes.
+
+G2.6 increment A (6 December 2026): implemented isolated `historyContext.ts` selector and five synthetic unit tests. Local Ollama opt-in only; at most five contiguous completed pairs, aggregate 4096 UTF-8 content bytes, no cross-provider/model or memory-enriched history. No transport/UI wiring yet, so runtime behavior and cloud disclosure remain unchanged. Node 24.22.3: `npm test` (7 passed), `npm run typecheck` and `npm run build` all exit 0. Rust/native integration and formal review remain pending; revert this commit to remove the isolated helper and tests. Remote branch creation still returns 403; local commits are not remote CI evidence.
+
+### G2.6A remote verification — 7 December 2026
+
+[PR #1](https://github.com/IamBlackShifu/amigo/pull/1) publishes the two previously local commits; remote head `aef4bf328075f67aa24509984fd65b7f91b2d135` has the same Git tree as the tested local head. [Push verification](https://github.com/IamBlackShifu/amigo/actions/runs/47654276271) and [CodeQL](https://github.com/IamBlackShifu/amigo/actions/runs/47654288767) passed. The [PR verification workflow](https://github.com/IamBlackShifu/amigo/actions/runs/47654288762) failed overall: both Windows and Ubuntu core jobs passed, but dependency review reported that the repository does not support dependency review and requested enabling the dependency graph. No dependency manifests or lockfiles changed in this PR. This is not evidence that dependencies are vulnerability-free.
+
+Owner action: review repository Settings > security analysis and enable Dependency graph if available and approved, then rerun the failing PR workflow. If unsupported, agree on an equivalent dependency review control before integration. Do not disable or weaken the required job to obtain a green status. Formal G1 security review remains outstanding. G2.6B contract/transport implementation is deferred until the failing gate is reconciled. No runtime changes in this checkpoint; rollback is reverting this documentation commit.
