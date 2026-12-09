@@ -1,0 +1,362 @@
+[
+  {
+    "name": "single",
+    "valid": true,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "three",
+    "valid": true,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cloud",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "openai",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "demo",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "demo",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "remote model",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic:CLOUD",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "bad model",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "bad model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "version",
+    "valid": false,
+    "request": {
+      "schema_version": 1,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "forged approval",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "approved": true
+    }
+  },
+  {
+    "name": "unknown role",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "system",
+          "content": "data"
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong order",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "even count",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": []
+    }
+  },
+  {
+    "name": "blank BOM",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "\ufeff"
+        }
+      ]
+    }
+  },
+  {
+    "name": "NEL is content",
+    "valid": true,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "\u0085"
+        }
+      ]
+    }
+  },
+  {
+    "name": "max pairs",
+    "valid": true,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "too many pairs",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        },
+        {
+          "role": "assistant",
+          "content": "reply"
+        },
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested authority",
+    "valid": false,
+    "request": {
+      "schema_version": 2,
+      "provider": "ollama",
+      "model": "synthetic",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello",
+          "approved": true
+        }
+      ]
+    }
+  }
+]

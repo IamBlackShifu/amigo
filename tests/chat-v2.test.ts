@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { validateLocalChatV2 } from "../contracts/chat-v2.ts";
@@ -37,4 +38,9 @@ test("checks aggregate UTF-8 bytes, not merely character count", () => {
   assert.equal(validateLocalChatV2(request([user("é".repeat(2048) + "a")])), false);
   assert.equal(validateLocalChatV2(request([user("a"), assistant("é".repeat(2047)), user("b")])), true);
   assert.equal(validateLocalChatV2(request([user("a"), assistant("é".repeat(2047)), user("bc")])), false);
+});
+
+test("shared native contract fixtures", () => {
+  const cases = JSON.parse(readFileSync(new URL("../fixtures/chat-v2-cases.json", import.meta.url), "utf8"));
+  for (const item of cases) assert.equal(validateLocalChatV2(item.request), item.valid, item.name);
 });

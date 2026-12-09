@@ -1,3 +1,4 @@
+pub mod chat_v2;
 pub mod policy;
 mod transport;
 pub mod vault;
