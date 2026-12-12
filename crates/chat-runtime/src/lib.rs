@@ -1,8 +1,10 @@
+pub mod chat_v2;
 pub mod policy;
 mod transport;
 pub mod vault;
 
-use policy::{ChatRequest, Proposal, Provider, Session};
+use chat_v2::LocalChatRequestV2;
+use policy::{ChatRequest, LocalProposalV2, Proposal, Provider, Session};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, process::Stdio, sync::Mutex, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -13,6 +15,11 @@ pub struct ChatEvent {
     pub kind: &'static str,
     pub text: String,
     pub code: Option<&'static str>,
+}
+
+enum RunRequest {
+    Single(ChatRequest),
+    LocalV2(LocalChatRequestV2),
 }
 
 pub struct Runtime {
@@ -39,6 +46,15 @@ impl Runtime {
         }
         result
     }
+    pub fn prepare_v2(&self, request: LocalChatRequestV2) -> Result<LocalProposalV2, &'static str> {
+        let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
+        let result = session.prepare_v2(request);
+        if let Err(code) = result {
+            session.record(None, Provider::Ollama, "denied", Some(code));
+        }
+        result
+    }
+
     pub fn confirmation_message(&self, id: &str) -> Result<Option<String>, &'static str> {
         self.session
             .lock()
@@ -73,11 +89,39 @@ impl Runtime {
     where
         F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
     {
-        let (request, mut cancel) = self
-            .session
-            .lock()
-            .map_err(|_| "state_unavailable")?
-            .begin(&id)?;
+        self.run_request(id, false, &mut send).await
+    }
+
+    pub async fn run_v2<F>(&self, id: String, mut send: F) -> Result<(), &'static str>
+    where
+        F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
+    {
+        self.run_request(id, true, &mut send).await
+    }
+
+    async fn run_request<F>(
+        &self,
+        id: String,
+        local_v2: bool,
+        send: &mut F,
+    ) -> Result<(), &'static str>
+    where
+        F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
+    {
+        let (request, mut cancel) = {
+            let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
+            if local_v2 {
+                let (request, cancel) = session.begin_v2(&id)?;
+                (RunRequest::LocalV2(request), cancel)
+            } else {
+                let (request, cancel) = session.begin(&id)?;
+                (RunRequest::Single(request), cancel)
+            }
+        };
+        let provider = match &request {
+            RunRequest::Single(request) => request.provider,
+            RunRequest::LocalV2(_) => Provider::Ollama,
+        };
         let mut emit = |text| {
             send(ChatEvent {
                 request_id: id.clone(),
@@ -91,9 +135,13 @@ impl Runtime {
             _ = cancel.changed() => Err("cancelled"),
             _ = tokio::time::sleep(Duration::from_secs(120)) => Err("request_timeout"),
             result = async {
-                if request.provider == Provider::Demo {
-                    self.demo(&id, &request, &mut emit).await
-                } else { transport::stream(&request, &mut emit).await }
+                match request {
+                    RunRequest::Single(request) if request.provider == Provider::Demo => {
+                        self.demo(&id, &request, &mut emit).await
+                    }
+                    RunRequest::Single(request) => transport::stream(&request, &mut emit).await,
+                    RunRequest::LocalV2(request) => transport::stream_local_v2(&request, &mut emit).await,
+                }
             } => result,
         };
         // Dropping the adapter future closes the HTTP body or kills the owned worker.
@@ -109,7 +157,7 @@ impl Runtime {
         self.session
             .lock()
             .map_err(|_| "state_unavailable")?
-            .record(Some(id.clone()), request.provider, kind, code);
+            .record(Some(id.clone()), provider, kind, code);
         send(ChatEvent {
             request_id: id,
             kind,

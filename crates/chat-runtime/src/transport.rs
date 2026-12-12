@@ -1,3 +1,4 @@
+use crate::chat_v2::{ollama_body, LocalChatRequestV2};
 use crate::policy::{ChatRequest, Provider, OUTPUT_TOKENS};
 use serde_json::{json, Value};
 
@@ -48,13 +49,7 @@ pub async fn stream<F>(request: &ChatRequest, emit: &mut F) -> Result<(), &'stat
 where
     F: FnMut(String) -> Result<(), &'static str> + Send,
 {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(|_| "transport_unavailable")?;
+    let client = provider_client()?;
     let body = if request.provider == Provider::Ollama {
         json!({"model": request.model, "messages": [{"role":"user","content":request.prompt}],
             "stream":true, "options":{"num_predict": OUTPUT_TOKENS}})
@@ -71,6 +66,45 @@ where
     }
     let response = builder.send().await.map_err(|_| "provider_unreachable")?;
     consume(request.provider, response, emit).await
+}
+
+fn provider_client() -> Result<reqwest::Client, &'static str> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|_| "transport_unavailable")
+}
+
+pub async fn stream_local_v2<F>(
+    request: &LocalChatRequestV2,
+    emit: &mut F,
+) -> Result<(), &'static str>
+where
+    F: FnMut(String) -> Result<(), &'static str> + Send,
+{
+    stream_local_v2_at(request, "http://127.0.0.1:11434/api/chat", emit).await
+}
+
+async fn stream_local_v2_at<F>(
+    request: &LocalChatRequestV2,
+    endpoint: &str,
+    emit: &mut F,
+) -> Result<(), &'static str>
+where
+    F: FnMut(String) -> Result<(), &'static str> + Send,
+{
+    let body = ollama_body(request)?;
+    let client = provider_client()?;
+    let response = client
+        .post(endpoint)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "provider_unreachable")?;
+    consume(Provider::Ollama, response, emit).await
 }
 
 async fn consume<F>(
@@ -152,6 +186,70 @@ mod tests {
         );
         assert!(parse_line(Provider::Ollama, "{broken").is_err());
         assert!(parse_line(Provider::Openai, &"x".repeat(MAX_LINE + 1)).is_err());
+    }
+
+    #[tokio::test]
+    async fn structured_request_round_trips_through_loopback_fixture() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let request: LocalChatRequestV2 = serde_json::from_value(json!({
+            "schema_version": 2, "provider": "ollama", "model": "synthetic",
+            "messages": [
+                {"role":"user","content":"First"},
+                {"role":"assistant","content":"Reply"},
+                {"role":"user","content":"Next"}
+            ]
+        }))
+        .unwrap();
+        let expected = ollama_body(&request).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/api/chat", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            socket.read_line(&mut line).await.unwrap();
+            assert_eq!(line.trim_end(), "POST /api/chat HTTP/1.1");
+            let mut size = None;
+            loop {
+                line.clear();
+                assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                let (name, value) = line.split_once(':').unwrap();
+                assert!(!name.eq_ignore_ascii_case("authorization"));
+                if name.eq_ignore_ascii_case("content-length") {
+                    size = Some(value.trim().parse::<usize>().unwrap());
+                }
+            }
+            let mut bytes = vec![0; size.unwrap()];
+            socket.read_exact(&mut bytes).await.unwrap();
+            assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+            let body =
+                "{\"message\":{\"content\":\"Synthetic\"},\"done\":false}\n{\"done\":true}\n";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
+        });
+        let mut output = Vec::new();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            stream_local_v2_at(&request, &endpoint, &mut |text| {
+                output.push(text);
+                Ok(())
+            }),
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(result, Ok(()));
+        assert_eq!(output, ["Synthetic"]);
     }
 
     #[tokio::test]
