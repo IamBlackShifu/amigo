@@ -289,6 +289,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn runtime_rejects_cross_version_tickets_before_dispatch() {
+        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let v1 = runtime
+            .prepare(ChatRequest {
+                provider: Provider::Demo,
+                model: String::new(),
+                prompt: "Synthetic".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            runtime
+                .run_v2(v1.id, |_| panic!("wrong version emitted an event"))
+                .await,
+            Err("approval_missing")
+        );
+
+        let v2 = runtime
+            .prepare_v2(LocalChatRequestV2 {
+                schema_version: 2,
+                provider: "ollama".into(),
+                model: "synthetic".into(),
+                messages: vec![chat_v2::Message {
+                    role: chat_v2::Role::User,
+                    content: "Synthetic".into(),
+                }],
+            })
+            .unwrap();
+        assert_eq!(
+            runtime
+                .run(v2.id.clone(), |_| panic!("wrong version emitted an event"))
+                .await,
+            Err("approval_missing")
+        );
+        let mut session = runtime.session.lock().unwrap();
+        assert!(session.active.is_none());
+        assert!(session.begin_v2(&v2.id).is_ok());
+    }
+
+    #[tokio::test]
     #[ignore = "requires the repository Python virtual environment"]
     async fn owned_python_worker_streams_and_cancels() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");

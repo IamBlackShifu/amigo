@@ -103,3 +103,7 @@ PR #3 at `7e59104` passed hosted verification and source analysis. The Rust runt
 Formal G1 security review, Linux desktop runtime and vault checks, and live provider compatibility remain open. G2 still needs end-to-end grounded-answer and injection-resistance evidence (T06–T07) and index deletion evidence (T12). The Windows managed-copy deletion check covers the files currently stored by the app. Local GTK 3 and WebKitGTK 4.1 development libraries were unavailable for desktop IPC verification.
 
 Next increment: expose the typed V2 prepare/run path to the existing local main webview. Verify that invalid requests and V1/V2 ticket mismatches fail before dispatch, cancellation shares the existing active slot, and V1 confirmation and provider switching still satisfy T01–T03. Exercise the new command path with synthetic loopback data before wiring the opt-in UI. Revert this documentation commit to roll back the checkpoint.
+
+### G2.6E runtime regression — 14 December 2026
+
+PR verification and source analysis passed on `44196c2`. A synthetic Rust runtime test now verifies that V1 and V2 run entry points reject each other's tickets before dispatch, leaving the V2 ticket usable by its matching entry point. Workspace tests, strict Clippy and formatting passed. Desktop IPC remains pending native verification. The formal G1 review and the G2 acceptance gaps above remain open.

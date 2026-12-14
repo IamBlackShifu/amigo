@@ -1,4 +1,4 @@
-//! Isolated local chat contract. Not connected to IPC or transport yet.
+//! Local chat contract for the Rust Ollama transport.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
