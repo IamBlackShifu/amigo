@@ -107,3 +107,7 @@ Next increment: expose the typed V2 prepare/run path to the existing local main 
 ### G2.6E runtime regression — 14 December 2026
 
 PR verification and source analysis passed on `44196c2`. A synthetic Rust runtime test now verifies that V1 and V2 run entry points reject each other's tickets before dispatch, leaving the V2 ticket usable by its matching entry point. Workspace tests, strict Clippy and formatting passed. Desktop IPC remains pending native verification. The formal G1 review and the G2 acceptance gaps above remain open.
+
+### G2.6E request cleanup — 16 December 2026
+
+Rust releases the shared chat slot when an in-flight request future is dropped. A synthetic regression test covers release and subsequent preparation. Workspace tests, strict Clippy and formatting passed. V2 desktop IPC still requires native build and command-path testing. Formal G1 review remains open.

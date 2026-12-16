@@ -28,6 +28,21 @@ pub struct Runtime {
     worker: PathBuf,
 }
 
+struct ActiveRequest<'a> {
+    session: &'a Mutex<Session>,
+    id: &'a str,
+}
+
+impl Drop for ActiveRequest<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut session) = self.session.lock() {
+            if session.active.as_ref().is_some_and(|(id, _)| id == self.id) {
+                session.active = None;
+            }
+        }
+    }
+}
+
 impl Runtime {
     pub fn new(python: PathBuf, worker: PathBuf) -> Self {
         Self {
@@ -118,6 +133,10 @@ impl Runtime {
                 (RunRequest::Single(request), cancel)
             }
         };
+        let active = ActiveRequest {
+            session: &self.session,
+            id: &id,
+        };
         let provider = match &request {
             RunRequest::Single(request) => request.provider,
             RunRequest::LocalV2(_) => Provider::Ollama,
@@ -145,10 +164,7 @@ impl Runtime {
             } => result,
         };
         // Dropping the adapter future closes the HTTP body or kills the owned worker.
-        {
-            let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
-            session.active = None;
-        }
+        drop(active);
         let (kind, code) = match result {
             Ok(()) => ("completed", None),
             Err("cancelled") => ("cancelled", None),
@@ -257,6 +273,25 @@ impl Drop for Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_request_releases_shared_slot() {
+        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let request = || ChatRequest {
+            provider: Provider::Demo,
+            model: String::new(),
+            prompt: "Synthetic".into(),
+        };
+        let first = runtime.prepare(request()).unwrap();
+        runtime.session.lock().unwrap().begin(&first.id).unwrap();
+        let active = ActiveRequest {
+            session: &runtime.session,
+            id: &first.id,
+        };
+        assert!(matches!(runtime.prepare(request()), Err("busy")));
+        drop(active);
+        assert!(runtime.prepare(request()).is_ok());
+    }
 
     #[tokio::test]
     async fn missing_worker_errors_without_fallback() {
