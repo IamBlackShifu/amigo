@@ -411,5 +411,29 @@ mod tests {
             .unwrap();
         assert_eq!(events.last().unwrap().kind, "cancelled");
         assert_eq!(events.iter().filter(|e| e.kind == "delta").count(), 1);
+
+        let runtime = Runtime::new(
+            runtime.python.clone(),
+            root.join("fixtures/chat-paused-worker.py"),
+        );
+        let proposal = runtime.prepare(request()).unwrap();
+        let (started, first_delta) = tokio::sync::oneshot::channel();
+        let mut started = Some(started);
+        let mut running = Box::pin(runtime.run(proposal.id, |event| {
+            if event.kind == "delta" {
+                if let Some(started) = started.take() {
+                    let _ = started.send(());
+                }
+            }
+            Ok(())
+        }));
+        tokio::select! {
+            biased;
+            result = first_delta => result.unwrap(),
+            result = &mut running => panic!("request ended before drop could be tested: {result:?}"),
+        }
+        assert!(matches!(runtime.prepare(request()), Err("busy")));
+        drop(running);
+        assert!(runtime.prepare(request()).is_ok());
     }
 }

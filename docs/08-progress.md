@@ -111,3 +111,7 @@ PR verification and source analysis passed on `44196c2`. A synthetic Rust runtim
 ### G2.6E request cleanup — 16 December 2026
 
 Rust releases the shared chat slot when an in-flight request future is dropped. A synthetic regression test covers release and subsequent preparation. Workspace tests, strict Clippy and formatting passed. V2 desktop IPC still requires native build and command-path testing. Formal G1 review remains open.
+
+### G2.6E worker regression — 17 December 2026
+
+The native build, consent, dependency review and source analysis workflows passed at `5632bc9`. The existing Rust/Python integration test now drops an in-flight request after a synthetic first token and verifies that the next request can prepare. The test passed locally with the Python virtual environment. Desktop V2 command verification still requires a Tauri build environment.
