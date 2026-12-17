@@ -1,3 +1,4 @@
+use crate::chat_v2::LocalChatRequestV2;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -64,6 +65,20 @@ pub struct Proposal {
     pub output_token_limit: usize,
 }
 
+#[derive(Clone, Serialize)]
+pub struct LocalProposalV2 {
+    pub id: String,
+    pub request: LocalChatRequestV2,
+    pub destination: &'static str,
+    pub expires_in_seconds: u64,
+    pub output_token_limit: usize,
+}
+
+struct PendingV2 {
+    proposal: LocalProposalV2,
+    created: Instant,
+}
+
 pub struct Pending {
     pub proposal: Proposal,
     pub created: Instant,
@@ -82,6 +97,7 @@ pub struct Session {
     pub audit: std::collections::VecDeque<AuditRecord>,
     pub offline: bool,
     pub pending: Option<Pending>,
+    pending_v2: Option<PendingV2>,
     pub active: Option<(String, watch::Sender<bool>)>,
     pub remaining_budget: usize,
 }
@@ -92,6 +108,7 @@ impl Default for Session {
             audit: std::collections::VecDeque::new(),
             offline: true,
             pending: None,
+            pending_v2: None,
             active: None,
             remaining_budget: SESSION_BUDGET,
         }
@@ -132,11 +149,58 @@ impl Session {
             expires_in_seconds: 60,
             output_token_limit: OUTPUT_TOKENS,
         };
+        self.pending_v2 = None;
         self.pending = Some(Pending {
             proposal: proposal.clone(),
             created: Instant::now(),
         });
         Ok(proposal)
+    }
+
+    /// Local-only structured proposal; shares the V1 active slot.
+    pub fn prepare_v2(
+        &mut self,
+        request: LocalChatRequestV2,
+    ) -> Result<LocalProposalV2, &'static str> {
+        request.validate()?;
+        if self.active.is_some() {
+            return Err("busy");
+        }
+        let proposal = LocalProposalV2 {
+            id: Uuid::new_v4().to_string(),
+            request,
+            destination: "http://127.0.0.1:11434/api/chat",
+            expires_in_seconds: 60,
+            output_token_limit: OUTPUT_TOKENS,
+        };
+        self.pending = None;
+        self.pending_v2 = Some(PendingV2 {
+            proposal: proposal.clone(),
+            created: Instant::now(),
+        });
+        Ok(proposal)
+    }
+
+    pub fn begin_v2(
+        &mut self,
+        id: &str,
+    ) -> Result<(LocalChatRequestV2, watch::Receiver<bool>), &'static str> {
+        if self.active.is_some() {
+            return Err("busy");
+        }
+        let pending = self.pending_v2.as_ref().ok_or("approval_missing")?;
+        if pending.proposal.id != id {
+            return Err("approval_mismatch");
+        }
+        let pending = self.pending_v2.take().ok_or("approval_missing")?;
+        if pending.created.elapsed() >= Duration::from_secs(60) {
+            return Err("approval_expired");
+        }
+        let request = pending.proposal.request;
+        request.validate()?;
+        let (tx, rx) = watch::channel(false);
+        self.active = Some((id.to_owned(), tx));
+        Ok((request, rx))
     }
 
     pub fn confirmation_message(&self, id: &str) -> Result<Option<String>, &'static str> {
@@ -212,12 +276,27 @@ impl Session {
     pub fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
         self.pending = None;
+        self.pending_v2 = None;
         if let Some((_, cancel)) = &self.active {
             let _ = cancel.send(true);
         }
     }
 
     pub fn deny(&mut self, id: &str) {
+        if self
+            .pending_v2
+            .as_ref()
+            .is_some_and(|pending| pending.proposal.id == id)
+        {
+            self.pending_v2 = None;
+            self.record(
+                Some(id.to_owned()),
+                Provider::Ollama,
+                "denied",
+                Some("user_denied"),
+            );
+            return;
+        }
         if let Some(pending) = self
             .pending
             .as_ref()
@@ -321,5 +400,97 @@ mod tests {
             r#"{"provider":"demo","model":"","prompt":"x","approved":true}"#
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod v2_lifecycle_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn local() -> LocalChatRequestV2 {
+        serde_json::from_value(json!({
+            "schema_version":2, "provider":"ollama", "model":"synthetic",
+            "messages":[{"role":"user","content":"First"},{"role":"assistant","content":"Reply"},{"role":"user","content":"Next"}]
+        })).unwrap()
+    }
+
+    fn single() -> ChatRequest {
+        ChatRequest {
+            provider: Provider::Ollama,
+            model: "synthetic".into(),
+            prompt: "Hello".into(),
+        }
+    }
+
+    #[test]
+    fn immutable_single_use_and_shared_cancellation_slot() {
+        let mut session = Session::default();
+        let mut proposal = session.prepare_v2(local()).unwrap();
+        proposal.request.messages[0].content = "Changed".into();
+        assert!(matches!(
+            session.begin_v2("wrong"),
+            Err("approval_mismatch")
+        ));
+        assert!(matches!(
+            session.begin(&proposal.id),
+            Err("approval_missing")
+        ));
+        let (request, cancel) = session.begin_v2(&proposal.id).unwrap();
+        assert_eq!(request.messages[0].content, "First");
+        assert!(matches!(session.prepare(single()), Err("busy")));
+        assert!(matches!(session.prepare_v2(local()), Err("busy")));
+        assert!(session.cancel("wrong").is_err());
+        session.cancel(&proposal.id).unwrap();
+        assert!(*cancel.borrow());
+        session.active = None;
+        assert!(matches!(
+            session.begin_v2(&proposal.id),
+            Err("approval_missing")
+        ));
+    }
+
+    #[test]
+    fn expiry_revocation_and_cross_version_replacement() {
+        let mut session = Session::default();
+        let first = session.prepare_v2(local()).unwrap();
+        session.pending_v2.as_mut().unwrap().created -= Duration::from_secs(61);
+        assert!(matches!(
+            session.begin_v2(&first.id),
+            Err("approval_expired")
+        ));
+        assert!(matches!(
+            session.begin_v2(&first.id),
+            Err("approval_missing")
+        ));
+        let second = session.prepare_v2(local()).unwrap();
+        session.set_offline(false);
+        assert!(matches!(
+            session.begin_v2(&second.id),
+            Err("approval_missing")
+        ));
+        let third = session.prepare_v2(local()).unwrap();
+        session.deny(&third.id);
+        assert!(matches!(
+            session.begin_v2(&third.id),
+            Err("approval_missing")
+        ));
+        let fourth = session.prepare_v2(local()).unwrap();
+        let legacy = session.prepare(single()).unwrap();
+        assert!(matches!(
+            session.begin_v2(&fourth.id),
+            Err("approval_missing")
+        ));
+        session.prepare_v2(local()).unwrap();
+        assert!(matches!(session.begin(&legacy.id), Err("approval_missing")));
+    }
+
+    #[test]
+    fn invalid_provider_cannot_obtain_ticket() {
+        let mut session = Session::default();
+        let mut request = local();
+        request.provider = "openai".into();
+        assert!(session.prepare_v2(request).is_err());
+        assert!(session.pending_v2.is_none());
     }
 }
