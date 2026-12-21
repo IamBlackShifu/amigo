@@ -115,3 +115,7 @@ Rust releases the shared chat slot when an in-flight request future is dropped. 
 ### G2.6E worker regression — 17 December 2026
 
 The native build, consent, dependency review and source analysis workflows passed at `5632bc9`. The existing Rust/Python integration test now drops an in-flight request after a synthetic first token and verifies that the next request can prepare. The test passed locally with the Python virtual environment. Desktop V2 command verification still requires a Tauri build environment.
+
+### G2.6F desktop command wiring — 21 December 2026
+
+The local main webview can now prepare and run typed V2 chat through the existing Rust runtime and channel events. It uses the existing shared cancel command. The opt-in UI and end-to-end webview invocation smoke test are pending. A workspace-local Debian development sysroot and the host runtime libraries enabled the Linux desktop build. Rust workspace tests passed (23 passed, two ignored), and the desktop crate tests passed (three passed, one ignored). Formal G1 security review and Linux vault runtime evidence remain open.
