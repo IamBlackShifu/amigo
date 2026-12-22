@@ -119,3 +119,7 @@ The native build, consent, dependency review and source analysis workflows passe
 ### G2.6F desktop command wiring — 21 December 2026
 
 The local main webview can now prepare and run typed V2 chat through the existing Rust runtime and channel events. It uses the existing shared cancel command. The opt-in UI and end-to-end webview invocation smoke test are pending. A workspace-local Debian development sysroot and the host runtime libraries enabled the Linux desktop build. Rust workspace tests passed (23 passed, two ignored), and the desktop crate tests passed (three passed, one ignored). Formal G1 security review and Linux vault runtime evidence remain open.
+
+### G2.6F desktop permission manifest — 22 December 2026
+
+Added both V2 commands to the Tauri application manifest so their per-command permissions are generated alongside the existing main-webview chat permission. Verified the generated allow and deny entries and local main capability. Linux native build and desktop tests passed (three passed, one ignored). The real webview invocation smoke test remains pending.
