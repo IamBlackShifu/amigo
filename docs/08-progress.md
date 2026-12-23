@@ -123,3 +123,7 @@ The local main webview can now prepare and run typed V2 chat through the existin
 ### G2.6F desktop permission manifest — 22 December 2026
 
 Added both V2 commands to the Tauri application manifest so their per-command permissions are generated alongside the existing main-webview chat permission. Verified the generated allow and deny entries and local main capability. Linux native build and desktop tests passed (three passed, one ignored). The real webview invocation smoke test remains pending.
+
+### G2.6F desktop invocation regression — 23 December 2026
+
+Tauri's mock webview invokes the V2 prepare command using the generated application context and capability. It verifies successful Ollama preparation and rejects a cloud provider before transport. Linux desktop tests passed (four passed, one ignored). Graphical webview streaming and cancellation remain pending.

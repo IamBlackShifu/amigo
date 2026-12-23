@@ -165,6 +165,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn main_webview_prepares_only_local_v2_chat() {
+        let app = tauri::test::mock_builder()
+            .manage(Runtime::new(Default::default(), Default::default()))
+            .invoke_handler(tauri::generate_handler![prepare_chat_v2])
+            .build(tauri::generate_context!())
+            .unwrap();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let invoke = |provider: &str| {
+            let body = format!(
+                r#"{{"request":{{"schema_version":2,"provider":"{provider}","model":"synthetic","messages":[{{"role":"user","content":"Synthetic"}}]}}}}"#
+            );
+            tauri::test::get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: "prepare_chat_v2".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: if cfg!(windows) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(body.parse().unwrap()),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+        };
+        assert!(invoke("ollama").is_ok());
+        assert_eq!(
+            invoke("openai").err().unwrap(),
+            "invalid_local_chat_contract"
+        );
+    }
+
+    #[test]
     fn only_explicit_send_grants_cloud_consent() {
         assert!(explicitly_approved(MessageDialogResult::Custom(
             "Send".into()
