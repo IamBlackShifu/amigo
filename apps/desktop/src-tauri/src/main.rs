@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use chat_runtime::{
-    policy::{ChatRequest, Proposal},
+    chat_v2::LocalChatRequestV2,
+    policy::{ChatRequest, LocalProposalV2, Proposal},
     ChatEvent, Runtime,
 };
 use tauri::{ipc::Channel, Manager, State};
@@ -67,6 +68,27 @@ async fn run_chat(
         .await
 }
 #[tauri::command]
+fn prepare_chat_v2(
+    request: LocalChatRequestV2,
+    runtime: State<'_, Runtime>,
+) -> Result<LocalProposalV2, &'static str> {
+    runtime.prepare_v2(request)
+}
+
+#[tauri::command]
+async fn run_chat_v2(
+    id: String,
+    on_event: Channel<ChatEvent>,
+    runtime: State<'_, Runtime>,
+) -> Result<(), &'static str> {
+    runtime
+        .run_v2(id, |event| {
+            on_event.send(event).map_err(|_| "view_disconnected")
+        })
+        .await
+}
+
+#[tauri::command]
 fn cancel_chat(id: String, runtime: State<'_, Runtime>) -> Result<(), &'static str> {
     runtime.cancel(&id)
 }
@@ -113,6 +135,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             prepare_chat,
             run_chat,
+            prepare_chat_v2,
+            run_chat_v2,
             cancel_chat,
             set_offline,
             save_api_key,
@@ -139,6 +163,58 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_webview_rejects_cloud_v2_requests_and_mismatched_tickets() {
+        let app = tauri::test::mock_builder()
+            .manage(Runtime::new(Default::default(), Default::default()))
+            .invoke_handler(tauri::generate_handler![prepare_chat_v2, run_chat_v2])
+            .build(tauri::generate_context!())
+            .unwrap();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let invoke = |command: &str, body: &str| {
+            tauri::test::get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: command.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: if cfg!(windows) {
+                        "http://tauri.localhost"
+                    } else {
+                        "tauri://localhost"
+                    }
+                    .parse()
+                    .unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(body.parse().unwrap()),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+        };
+        let prepare = |provider: &str| {
+            let body = format!(
+                r#"{{"request":{{"schema_version":2,"provider":"{provider}","model":"synthetic","messages":[{{"role":"user","content":"Synthetic"}}]}}}}"#
+            );
+            invoke("prepare_chat_v2", &body)
+        };
+        assert!(prepare("ollama").is_ok());
+        assert_eq!(
+            prepare("openai").err().unwrap(),
+            "invalid_local_chat_contract"
+        );
+        assert_eq!(
+            invoke(
+                "run_chat_v2",
+                r#"{"id":"unissued-ticket","onEvent":"__CHANNEL__:2"}"#,
+            )
+            .err()
+            .unwrap(),
+            "approval_mismatch"
+        );
+    }
 
     #[test]
     fn only_explicit_send_grants_cloud_consent() {
