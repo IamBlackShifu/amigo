@@ -165,23 +165,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn main_webview_prepares_only_local_v2_chat() {
+    fn main_webview_rejects_cloud_v2_requests_and_mismatched_tickets() {
         let app = tauri::test::mock_builder()
             .manage(Runtime::new(Default::default(), Default::default()))
-            .invoke_handler(tauri::generate_handler![prepare_chat_v2])
+            .invoke_handler(tauri::generate_handler![prepare_chat_v2, run_chat_v2])
             .build(tauri::generate_context!())
             .unwrap();
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        let invoke = |provider: &str| {
-            let body = format!(
-                r#"{{"request":{{"schema_version":2,"provider":"{provider}","model":"synthetic","messages":[{{"role":"user","content":"Synthetic"}}]}}}}"#
-            );
+        let invoke = |command: &str, body: &str| {
             tauri::test::get_ipc_response(
                 &webview,
                 tauri::webview::InvokeRequest {
-                    cmd: "prepare_chat_v2".into(),
+                    cmd: command.into(),
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
                     url: if cfg!(windows) {
@@ -197,10 +194,25 @@ mod tests {
                 },
             )
         };
-        assert!(invoke("ollama").is_ok());
+        let prepare = |provider: &str| {
+            let body = format!(
+                r#"{{"request":{{"schema_version":2,"provider":"{provider}","model":"synthetic","messages":[{{"role":"user","content":"Synthetic"}}]}}}}"#
+            );
+            invoke("prepare_chat_v2", &body)
+        };
+        assert!(prepare("ollama").is_ok());
         assert_eq!(
-            invoke("openai").err().unwrap(),
+            prepare("openai").err().unwrap(),
             "invalid_local_chat_contract"
+        );
+        assert_eq!(
+            invoke(
+                "run_chat_v2",
+                r#"{"id":"unissued-ticket","onEvent":"__CHANNEL__:2"}"#,
+            )
+            .err()
+            .unwrap(),
+            "approval_mismatch"
         );
     }
 
