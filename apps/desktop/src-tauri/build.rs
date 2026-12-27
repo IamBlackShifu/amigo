@@ -2,6 +2,8 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "prepare_chat",
         "run_chat",
+        "prepare_chat_v2",
+        "run_chat_v2",
         "cancel_chat",
         "set_offline",
         "save_api_key",

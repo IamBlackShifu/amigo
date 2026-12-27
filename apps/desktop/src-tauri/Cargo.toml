@@ -12,3 +12,6 @@ tauri = { version = "=2.13.0", features = [] }
 sentinel-policy = { path = "../../../crates/sentinel-policy" }
 chat-runtime = { path = '../../../crates/chat-runtime' }
 tauri-plugin-dialog = { version = "=2.7.1", default-features = false, features = ["xdg-portal"] }
+
+[dev-dependencies]
+tauri = { version = "=2.13.0", features = ["test"] }

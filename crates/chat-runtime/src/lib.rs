@@ -1,8 +1,10 @@
+pub mod chat_v2;
 pub mod policy;
 mod transport;
 pub mod vault;
 
-use policy::{ChatRequest, Proposal, Provider, Session};
+use chat_v2::LocalChatRequestV2;
+use policy::{ChatRequest, LocalProposalV2, Proposal, Provider, Session};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, process::Stdio, sync::Mutex, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -15,10 +17,30 @@ pub struct ChatEvent {
     pub code: Option<&'static str>,
 }
 
+enum RunRequest {
+    Single(ChatRequest),
+    LocalV2(LocalChatRequestV2),
+}
+
 pub struct Runtime {
     session: Mutex<Session>,
     python: PathBuf,
     worker: PathBuf,
+}
+
+struct ActiveRequest<'a> {
+    session: &'a Mutex<Session>,
+    id: &'a str,
+}
+
+impl Drop for ActiveRequest<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut session) = self.session.lock() {
+            if session.active.as_ref().is_some_and(|(id, _)| id == self.id) {
+                session.active = None;
+            }
+        }
+    }
 }
 
 impl Runtime {
@@ -39,6 +61,15 @@ impl Runtime {
         }
         result
     }
+    pub fn prepare_v2(&self, request: LocalChatRequestV2) -> Result<LocalProposalV2, &'static str> {
+        let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
+        let result = session.prepare_v2(request);
+        if let Err(code) = result {
+            session.record(None, Provider::Ollama, "denied", Some(code));
+        }
+        result
+    }
+
     pub fn confirmation_message(&self, id: &str) -> Result<Option<String>, &'static str> {
         self.session
             .lock()
@@ -73,11 +104,43 @@ impl Runtime {
     where
         F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
     {
-        let (request, mut cancel) = self
-            .session
-            .lock()
-            .map_err(|_| "state_unavailable")?
-            .begin(&id)?;
+        self.run_request(id, false, &mut send).await
+    }
+
+    pub async fn run_v2<F>(&self, id: String, mut send: F) -> Result<(), &'static str>
+    where
+        F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
+    {
+        self.run_request(id, true, &mut send).await
+    }
+
+    async fn run_request<F>(
+        &self,
+        id: String,
+        local_v2: bool,
+        send: &mut F,
+    ) -> Result<(), &'static str>
+    where
+        F: FnMut(ChatEvent) -> Result<(), &'static str> + Send,
+    {
+        let (request, mut cancel) = {
+            let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
+            if local_v2 {
+                let (request, cancel) = session.begin_v2(&id)?;
+                (RunRequest::LocalV2(request), cancel)
+            } else {
+                let (request, cancel) = session.begin(&id)?;
+                (RunRequest::Single(request), cancel)
+            }
+        };
+        let active = ActiveRequest {
+            session: &self.session,
+            id: &id,
+        };
+        let provider = match &request {
+            RunRequest::Single(request) => request.provider,
+            RunRequest::LocalV2(_) => Provider::Ollama,
+        };
         let mut emit = |text| {
             send(ChatEvent {
                 request_id: id.clone(),
@@ -91,16 +154,17 @@ impl Runtime {
             _ = cancel.changed() => Err("cancelled"),
             _ = tokio::time::sleep(Duration::from_secs(120)) => Err("request_timeout"),
             result = async {
-                if request.provider == Provider::Demo {
-                    self.demo(&id, &request, &mut emit).await
-                } else { transport::stream(&request, &mut emit).await }
+                match request {
+                    RunRequest::Single(request) if request.provider == Provider::Demo => {
+                        self.demo(&id, &request, &mut emit).await
+                    }
+                    RunRequest::Single(request) => transport::stream(&request, &mut emit).await,
+                    RunRequest::LocalV2(request) => transport::stream_local_v2(&request, &mut emit).await,
+                }
             } => result,
         };
         // Dropping the adapter future closes the HTTP body or kills the owned worker.
-        {
-            let mut session = self.session.lock().map_err(|_| "state_unavailable")?;
-            session.active = None;
-        }
+        drop(active);
         let (kind, code) = match result {
             Ok(()) => ("completed", None),
             Err("cancelled") => ("cancelled", None),
@@ -109,7 +173,7 @@ impl Runtime {
         self.session
             .lock()
             .map_err(|_| "state_unavailable")?
-            .record(Some(id.clone()), request.provider, kind, code);
+            .record(Some(id.clone()), provider, kind, code);
         send(ChatEvent {
             request_id: id,
             kind,
@@ -210,6 +274,25 @@ impl Drop for Runtime {
 mod tests {
     use super::*;
 
+    #[test]
+    fn dropping_request_releases_shared_slot() {
+        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let request = || ChatRequest {
+            provider: Provider::Demo,
+            model: String::new(),
+            prompt: "Synthetic".into(),
+        };
+        let first = runtime.prepare(request()).unwrap();
+        runtime.session.lock().unwrap().begin(&first.id).unwrap();
+        let active = ActiveRequest {
+            session: &runtime.session,
+            id: &first.id,
+        };
+        assert!(matches!(runtime.prepare(request()), Err("busy")));
+        drop(active);
+        assert!(runtime.prepare(request()).is_ok());
+    }
+
     #[tokio::test]
     async fn missing_worker_errors_without_fallback() {
         let runtime = Runtime::new(
@@ -238,6 +321,45 @@ mod tests {
         let audit = serde_json::to_string(&session.audit).unwrap();
         assert!(audit.contains("python_worker_unavailable"));
         assert!(!audit.contains("Synthetic"));
+    }
+
+    #[tokio::test]
+    async fn runtime_rejects_cross_version_tickets_before_dispatch() {
+        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let v1 = runtime
+            .prepare(ChatRequest {
+                provider: Provider::Demo,
+                model: String::new(),
+                prompt: "Synthetic".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            runtime
+                .run_v2(v1.id, |_| panic!("wrong version emitted an event"))
+                .await,
+            Err("approval_missing")
+        );
+
+        let v2 = runtime
+            .prepare_v2(LocalChatRequestV2 {
+                schema_version: 2,
+                provider: "ollama".into(),
+                model: "synthetic".into(),
+                messages: vec![chat_v2::Message {
+                    role: chat_v2::Role::User,
+                    content: "Synthetic".into(),
+                }],
+            })
+            .unwrap();
+        assert_eq!(
+            runtime
+                .run(v2.id.clone(), |_| panic!("wrong version emitted an event"))
+                .await,
+            Err("approval_missing")
+        );
+        let mut session = runtime.session.lock().unwrap();
+        assert!(session.active.is_none());
+        assert!(session.begin_v2(&v2.id).is_ok());
     }
 
     #[tokio::test]
@@ -289,5 +411,29 @@ mod tests {
             .unwrap();
         assert_eq!(events.last().unwrap().kind, "cancelled");
         assert_eq!(events.iter().filter(|e| e.kind == "delta").count(), 1);
+
+        let runtime = Runtime::new(
+            runtime.python.clone(),
+            root.join("fixtures/chat-paused-worker.py"),
+        );
+        let proposal = runtime.prepare(request()).unwrap();
+        let (started, first_delta) = tokio::sync::oneshot::channel();
+        let mut started = Some(started);
+        let mut running = Box::pin(runtime.run(proposal.id, |event| {
+            if event.kind == "delta" {
+                if let Some(started) = started.take() {
+                    let _ = started.send(());
+                }
+            }
+            Ok(())
+        }));
+        tokio::select! {
+            biased;
+            result = first_delta => result.unwrap(),
+            result = &mut running => panic!("request ended before drop could be tested: {result:?}"),
+        }
+        assert!(matches!(runtime.prepare(request()), Err("busy")));
+        drop(running);
+        assert!(runtime.prepare(request()).is_ok());
     }
 }
