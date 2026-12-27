@@ -127,3 +127,9 @@ Added both V2 commands to the Tauri application manifest so their per-command pe
 ### G2.6F desktop invocation regression — 23 December 2026
 
 Tauri's mock webview invokes the V2 prepare command using the generated application context and capability. It verifies successful Ollama preparation and rejects a cloud provider before transport. Linux desktop tests passed (four passed, one ignored). Graphical webview streaming and cancellation remain pending.
+
+### G2.6F integration checkpoint — 27 December 2026
+
+The owner integrated [PR #3](https://github.com/IamBlackShifu/amigo/pull/3) into develop. The new baseline is [`3e1c25b`](https://github.com/IamBlackShifu/amigo/commit/3e1c25be1336ef2b025171a272f58f3ede542193). Windows and Ubuntu [push verification](https://github.com/IamBlackShifu/amigo/actions/runs/52060442744) and [source analysis](https://github.com/IamBlackShifu/amigo/actions/runs/52060442860) passed. Dependency review passed on PR #3 and was skipped on the push. The Linux desktop test suite also passed locally with four passed and one ignored using the equivalent source tree.
+
+The remaining desktop acceptance check is to stream a synthetic Ollama response through a graphical webview, cancel after partial output, and verify that a subsequent request succeeds. The current workspace denies the Unix listener required by the virtual display. Formal G1 review and Linux vault verification remain open. This checkpoint changes documentation only and can be reverted independently.
