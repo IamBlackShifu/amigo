@@ -274,6 +274,68 @@ impl Drop for Runtime {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    #[ignore = "requires exclusive access to the local Ollama port"]
+    async fn local_v2_stream_cancels_after_first_delta() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:11434")
+            .await
+            .expect("stop Ollama before running this synthetic test");
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+
+            let chunk = "{\"message\":{\"content\":\"Synthetic\"},\"done\":false}\n";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{chunk}\r\n",
+                chunk.len()
+            );
+            socket
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
+            std::future::pending::<()>().await;
+        });
+
+        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let request = LocalChatRequestV2 {
+            schema_version: 2,
+            provider: "ollama".into(),
+            model: "synthetic".into(),
+            messages: vec![chat_v2::Message {
+                role: chat_v2::Role::User,
+                content: "Synthetic".into(),
+            }],
+        };
+        let proposal = runtime.prepare_v2(request.clone()).unwrap();
+        let id = proposal.id;
+        let mut events = Vec::new();
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            runtime.run_v2(id.clone(), |event| {
+                if event.kind == "delta" {
+                    assert_eq!(event.text, "Synthetic");
+                    runtime.cancel(&id).unwrap();
+                }
+                events.push(event.kind);
+                Ok(())
+            }),
+        )
+        .await;
+        server.abort();
+        result.unwrap().unwrap();
+        assert_eq!(events, ["delta", "cancelled"]);
+        assert!(runtime.prepare_v2(request).is_ok());
+    }
+
     #[test]
     fn dropping_request_releases_shared_slot() {
         let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
