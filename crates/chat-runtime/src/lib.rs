@@ -26,6 +26,8 @@ pub struct Runtime {
     session: Mutex<Session>,
     python: PathBuf,
     worker: PathBuf,
+    #[cfg(test)]
+    local_v2_test_endpoint: Option<String>,
 }
 
 struct ActiveRequest<'a> {
@@ -49,6 +51,8 @@ impl Runtime {
             session: Mutex::new(Session::default()),
             python,
             worker,
+            #[cfg(test)]
+            local_v2_test_endpoint: None,
         }
     }
 
@@ -159,7 +163,13 @@ impl Runtime {
                         self.demo(&id, &request, &mut emit).await
                     }
                     RunRequest::Single(request) => transport::stream(&request, &mut emit).await,
-                    RunRequest::LocalV2(request) => transport::stream_local_v2(&request, &mut emit).await,
+                    RunRequest::LocalV2(request) => {
+                        #[cfg(test)]
+                        if let Some(endpoint) = &self.local_v2_test_endpoint {
+                            return transport::stream_local_v2_at(&request, endpoint, &mut emit).await;
+                        }
+                        transport::stream_local_v2(&request, &mut emit).await
+                    }
                 }
             } => result,
         };
@@ -275,11 +285,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    #[ignore = "requires exclusive access to the local Ollama port"]
     async fn local_v2_stream_cancels_after_first_delta() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:11434")
-            .await
-            .expect("stop Ollama before running this synthetic test");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/api/chat", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
             let mut socket = BufReader::new(socket);
@@ -305,7 +313,8 @@ mod tests {
             std::future::pending::<()>().await;
         });
 
-        let runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        let mut runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        runtime.local_v2_test_endpoint = Some(endpoint);
         let request = LocalChatRequestV2 {
             schema_version: 2,
             provider: "ollama".into(),

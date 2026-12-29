@@ -127,3 +127,7 @@ Added both V2 commands to the Tauri application manifest so their per-command pe
 ### G2.6F desktop invocation regression — 23 December 2026
 
 Tauri's mock webview invokes the V2 prepare command using the generated application context and capability. It verifies successful Ollama preparation and rejects a cloud provider before transport. Linux desktop tests passed (four passed, one ignored). Graphical webview streaming and cancellation remain pending.
+
+### G2.6F local stream cancellation — 29 December 2026
+
+The standard Rust suite now exercises partial V2 stream cancellation against a synthetic loopback listener on an ephemeral port. The test checks the cancelled terminal event and preparation of a subsequent request. The production Ollama endpoint stays fixed. Graphical webview verification and formal G1 review remain open.

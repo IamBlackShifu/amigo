@@ -88,7 +88,7 @@ where
     stream_local_v2_at(request, "http://127.0.0.1:11434/api/chat", emit).await
 }
 
-async fn stream_local_v2_at<F>(
+pub(super) async fn stream_local_v2_at<F>(
     request: &LocalChatRequestV2,
     endpoint: &str,
     emit: &mut F,
