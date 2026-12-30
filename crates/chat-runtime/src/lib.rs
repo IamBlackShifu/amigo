@@ -26,6 +26,8 @@ pub struct Runtime {
     session: Mutex<Session>,
     python: PathBuf,
     worker: PathBuf,
+    #[cfg(test)]
+    local_v2_test_endpoint: Option<String>,
 }
 
 struct ActiveRequest<'a> {
@@ -49,6 +51,8 @@ impl Runtime {
             session: Mutex::new(Session::default()),
             python,
             worker,
+            #[cfg(test)]
+            local_v2_test_endpoint: None,
         }
     }
 
@@ -159,7 +163,13 @@ impl Runtime {
                         self.demo(&id, &request, &mut emit).await
                     }
                     RunRequest::Single(request) => transport::stream(&request, &mut emit).await,
-                    RunRequest::LocalV2(request) => transport::stream_local_v2(&request, &mut emit).await,
+                    RunRequest::LocalV2(request) => {
+                        #[cfg(test)]
+                        if let Some(endpoint) = &self.local_v2_test_endpoint {
+                            return transport::stream_local_v2_at(&request, endpoint, &mut emit).await;
+                        }
+                        transport::stream_local_v2(&request, &mut emit).await
+                    }
                 }
             } => result,
         };
@@ -273,6 +283,79 @@ impl Drop for Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn local_v2_stream_cancels_after_first_delta() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/api/chat", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            let mut content_length = None;
+            loop {
+                line.clear();
+                assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                }
+            }
+
+            let mut request_body = vec![0; content_length.unwrap()];
+            socket.read_exact(&mut request_body).await.unwrap();
+
+            let chunk = "{\"message\":{\"content\":\"Synthetic\"},\"done\":false}\n";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{chunk}\r\n",
+                chunk.len()
+            );
+            socket
+                .get_mut()
+                .write_all(response.as_bytes())
+                .await
+                .unwrap();
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+        });
+
+        let mut runtime = Runtime::new(PathBuf::new(), PathBuf::new());
+        runtime.local_v2_test_endpoint = Some(endpoint);
+        let request = LocalChatRequestV2 {
+            schema_version: 2,
+            provider: "ollama".into(),
+            model: "synthetic".into(),
+            messages: vec![chat_v2::Message {
+                role: chat_v2::Role::User,
+                content: "Synthetic".into(),
+            }],
+        };
+        let proposal = runtime.prepare_v2(request.clone()).unwrap();
+        let id = proposal.id;
+        let mut events = Vec::new();
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            runtime.run_v2(id.clone(), |event| {
+                if event.kind == "delta" {
+                    assert_eq!(event.text, "Synthetic");
+                    runtime.cancel(&id).unwrap();
+                }
+                events.push(event.kind);
+                Ok(())
+            }),
+        )
+        .await;
+        result.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("cancelled stream must close its provider connection")
+            .unwrap();
+        assert_eq!(events, ["delta", "cancelled"]);
+        assert!(runtime.prepare_v2(request).is_ok());
+    }
 
     #[test]
     fn dropping_request_releases_shared_slot() {
