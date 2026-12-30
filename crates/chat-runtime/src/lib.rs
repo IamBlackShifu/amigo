@@ -292,13 +292,22 @@ mod tests {
             let (socket, _) = listener.accept().await.unwrap();
             let mut socket = BufReader::new(socket);
             let mut line = String::new();
+            let mut content_length = None;
             loop {
                 line.clear();
                 assert!(socket.read_line(&mut line).await.unwrap() > 0);
                 if line == "\r\n" {
                     break;
                 }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                }
             }
+
+            let mut request_body = vec![0; content_length.unwrap()];
+            socket.read_exact(&mut request_body).await.unwrap();
 
             let chunk = "{\"message\":{\"content\":\"Synthetic\"},\"done\":false}\n";
             let response = format!(
@@ -310,7 +319,7 @@ mod tests {
                 .write_all(response.as_bytes())
                 .await
                 .unwrap();
-            std::future::pending::<()>().await;
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
         });
 
         let mut runtime = Runtime::new(PathBuf::new(), PathBuf::new());
@@ -339,8 +348,11 @@ mod tests {
             }),
         )
         .await;
-        server.abort();
         result.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("cancelled stream must close its provider connection")
+            .unwrap();
         assert_eq!(events, ["delta", "cancelled"]);
         assert!(runtime.prepare_v2(request).is_ok());
     }
